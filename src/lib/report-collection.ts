@@ -302,26 +302,51 @@ export interface CollectionRow {
   remainingUSD: number;
   paid: number;
   owing: number;
+  /** متبقي الدفعات التي فات موعدها. */
+  lateIQD: number;
+  lateUSD: number;
 }
 
+const unitOverdueAmount = (unit: ReportUnit): number =>
+  unit.installments.reduce(
+    (sum, item) => (item.whenKind === "overdue" && item.remaining > 0 ? sum + item.remaining : sum),
+    0,
+  );
+
 const addCollection = (row: CollectionRow, unit: ReportUnit) => {
+  const overdue = unitOverdueAmount(unit);
   if (unit.fileCurrency === "IQD") {
     row.fileIQD += unit.filePrice;
     row.receivedIQD += unit.received;
     row.remainingIQD += unit.remaining;
+    row.lateIQD += overdue;
   } else {
     row.fileUSD += unit.filePrice;
     row.receivedUSD += unit.received;
     row.remainingUSD += unit.remaining;
+    row.lateUSD += overdue;
   }
   if (unit.paidInFull) row.paid += 1;
   else row.owing += 1;
 };
 
+export type ReportSlice = "type" | "zone" | "project";
+
+/** اسم صف التقرير: مشروع كامل، أو نوع، أو زون/عمارة. */
+export const sliceName = (unit: ReportUnit, slice: ReportSlice, prefixProject: boolean): string => {
+  if (slice === "project") return unit.projectName || "مشروع";
+  const own = slice === "type"
+    ? unit.typeLabel
+    : unit.kind === "house"
+      ? `زون ${unit.zone || "عام"}`
+      : `عمارة ${unit.towerLabel || "—"}`;
+  return prefixProject && unit.projectName ? `${unit.projectName} — ${own}` : own;
+};
+
 export const collectionRows = (
   units: ReportUnit[],
   filters: ReportFilters,
-  group: "zone" | "type",
+  group: ReportSlice,
   prefixProject: boolean,
 ): CollectionRow[] => {
   const rows = new Map<string, CollectionRow>();
@@ -331,12 +356,7 @@ export const collectionRows = (
     if (!inDayRange(unit.saleDate, filters.saleFrom, filters.saleTo)) return;
     if (!matchSettlement(unit, filters)) return;
     if (!currencyOn(filters.currency, unit.fileCurrency)) return;
-    const own = group === "type"
-      ? unit.typeLabel
-      : unit.kind === "house"
-        ? `زون ${unit.zone || "عام"}`
-        : `عمارة ${unit.towerLabel || "—"}`;
-    const name = prefixProject && unit.projectName ? `${unit.projectName} — ${own}` : own;
+    const name = sliceName(unit, group, prefixProject && group !== "project");
     const row = rows.get(name) || {
       name,
       fileIQD: 0,
@@ -347,6 +367,8 @@ export const collectionRows = (
       remainingUSD: 0,
       paid: 0,
       owing: 0,
+      lateIQD: 0,
+      lateUSD: 0,
     };
     addCollection(row, unit);
     rows.set(name, row);
@@ -380,6 +402,8 @@ const emptyCollection = (name: string): CollectionRow => ({
   remainingUSD: 0,
   paid: 0,
   owing: 0,
+  lateIQD: 0,
+  lateUSD: 0,
 });
 
 export const centerRows = (units: ReportUnit[], filters: ReportFilters): CollectionRow[] => {
@@ -457,6 +481,7 @@ export interface OverdueHit {
   phone: string;
   amount: number;
   ageLabel: string;
+  projectName: string;
 }
 
 const installmentVisible = (
@@ -503,6 +528,7 @@ export const largestOverdue = (
         phone: unit.phone,
         amount,
         ageLabel,
+        projectName: unit.projectName || "",
         age,
       },
     });

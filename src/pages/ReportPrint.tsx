@@ -206,8 +206,20 @@ const Section = ({ id, pack }: { id: ReportSectionId; pack: ReportPack }) => {
             };
             return (
               <div key={mode}>
-                <PerformanceBlock title={`المنازل حسب الزون — ${label}`} rows={view.houses} total={view.houseTotal} />
-                <PerformanceBlock title={`الشقق حسب العمارة — ${label}`} rows={view.apartments} total={view.apartmentTotal} />
+                <PerformanceBlock
+                  title={
+                    (pack.projectNames || []).length > 0 && pack.groupAxis === "project"
+                      ? `حسب المشروع — ${label}`
+                      : (pack.projectNames || []).length > 0 && pack.groupAxis === "type"
+                        ? `حسب النوع — ${label}`
+                        : `المنازل حسب الزون — ${label}`
+                  }
+                  rows={view.houses}
+                  total={view.houseTotal}
+                />
+                {(!pack.projectNames?.length || pack.groupAxis === "zone" || !pack.groupAxis) && (
+                  <PerformanceBlock title={`الشقق حسب العمارة — ${label}`} rows={view.apartments} total={view.apartmentTotal} />
+                )}
               </div>
             );
           })}

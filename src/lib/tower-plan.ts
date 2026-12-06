@@ -137,7 +137,7 @@ type PlanFrame = {
   flip: boolean;
 };
 
-const planFrame = (el: MapElement, points: Point[]): PlanFrame | null => {
+export const planFrame = (el: MapElement, points: Point[]): PlanFrame | null => {
   if (points.length < 3) return null;
   let minX = Infinity;
   let maxX = -Infinity;
