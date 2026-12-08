@@ -44,9 +44,11 @@ import {
   obligationCross,
   saleCohortRows,
   sortCenterRows,
+  sliceName,
   summarizeDues,
   summarizeMoney,
   type ReportFilters,
+  type ReportSlice,
   type ReportUnit,
 } from "@/lib/report-collection";
 import { palette } from "@/lib/theme";
@@ -97,7 +99,7 @@ const Reports = ({ projects }: ReportsProps) => {
   const [dueState, setDueState] = useState<"all" | "overdue" | "today" | "upcoming">("all");
   const [salesViewMode, setSalesViewMode] = useState<'houses' | 'towers'>('houses');
   const [moneyMeasure, setMoneyMeasure] = useState<"count" | "contract" | "remaining">("count");
-  const [collectionGroup, setCollectionGroup] = useState<"zone" | "type">("type");
+  const [collectionGroup, setCollectionGroup] = useState<ReportSlice>("type");
   const [ageMode, setAgeMode] = useState<"all" | "slices">("all");
   const [centerSort, setCenterSort] = useState<"remaining" | "rate">("remaining");
   const [obligationOpen, setObligationOpen] = useState(false);
@@ -303,13 +305,19 @@ const Reports = ({ projects }: ReportsProps) => {
     setDueState("all");
     setSalesViewMode("houses");
     setMoneyMeasure("count");
-    setCollectionGroup("type");
+    setCollectionGroup(selectedProjectId === "all" ? "project" : "type");
     setAgeMode("all");
     setCenterSort("remaining");
     setObligationOpen(false);
   }, [selectedProjectId]);
 
   const saleScoped = Boolean(filters.saleFrom || filters.saleTo);
+  const isAllProjects = selectedProjectId === "all";
+  const reportSlice: ReportSlice = isAllProjects
+    ? collectionGroup
+    : collectionGroup === "project"
+      ? "type"
+      : collectionGroup;
 
   const structural = useMemo(
     () => reportUnits.filter((unit) => {
@@ -391,14 +399,16 @@ const Reports = ({ projects }: ReportsProps) => {
       return current;
     };
     const groupName = (unit: ReportUnit): string | null => {
-      const projectPrefix = selectedProjectId === "all" && unit.projectName ? `${unit.projectName} — ` : "";
+      if (isAllProjects && reportSlice === "project") return unit.projectName || "مشروع";
+      if (isAllProjects && reportSlice === "type") return sliceName(unit, "type", true);
+      if (isAllProjects && view === "screen") return sliceName(unit, reportSlice, true);
+      const projectPrefix = isAllProjects && unit.projectName ? `${unit.projectName} — ` : "";
       if (view === "houses") {
         return unit.kind === "house" ? `${projectPrefix}زون ${unit.zone || "عام"}` : null;
       }
       if (view === "towers") {
         return unit.kind === "apartment" ? `${projectPrefix}${unit.towerLabel || "عمارة"}` : null;
       }
-      if (selectedProjectId === "all") return unit.projectName || "مشروع";
       if (salesViewMode === "houses") return unit.kind === "house" ? `زون ${unit.zone || "عام"}` : null;
       return unit.kind === "apartment" ? (unit.towerLabel || "عمارة") : null;
     };
@@ -470,7 +480,7 @@ const Reports = ({ projects }: ReportsProps) => {
         "الاستثمار": row.investment,
       };
     });
-  }, [structural, reportUnits, selectedProjectId, salesViewMode, moneyMeasure, filters, saleScoped]);
+  }, [structural, reportUnits, selectedProjectId, salesViewMode, moneyMeasure, filters, saleScoped, isAllProjects, reportSlice]);
 
   useEffect(() => {
     const node = chartRowRef.current;
@@ -521,8 +531,11 @@ const Reports = ({ projects }: ReportsProps) => {
       if (unit.status !== "sold" && unit.status !== "investment") return;
       if (unit.systemPrice <= 0) return;
       if (!currencyOn(filters.currency, unit.systemCurrency)) return;
-      const own = kind === "house" ? unit.typeLabel : unit.typeLabel;
-      const name = selectedProjectId === "all" && unit.projectName ? `${unit.projectName} - ${own}` : own;
+      const name = isAllProjects
+        ? sliceName(unit, reportSlice, reportSlice !== "project")
+        : reportSlice === "zone"
+          ? (kind === "house" ? `زون ${unit.zone || "عام"}` : `عمارة ${unit.towerLabel || "—"}`)
+          : unit.typeLabel;
       const row = groups.get(name) || { sumIQD: 0, countIQD: 0, sumUSD: 0, countUSD: 0 };
       if (unit.systemCurrency === "IQD") {
         row.sumIQD += unit.systemPrice;
@@ -540,12 +553,12 @@ const Reports = ({ projects }: ReportsProps) => {
     })).filter((item) => item["متوسط السعر (د.ع)"] > 0 || item["متوسط السعر ($)"] > 0);
   };
 
-  const averagePriceDataHouses = useMemo(() => priced("house"), [structural, filters.currency, selectedProjectId]);
-  const averagePriceDataApartments = useMemo(() => priced("apartment"), [structural, filters.currency, selectedProjectId]);
+  const averagePriceDataHouses = useMemo(() => priced("house"), [structural, filters.currency, isAllProjects, reportSlice]);
+  const averagePriceDataApartments = useMemo(() => priced("apartment"), [structural, filters.currency, isAllProjects, reportSlice]);
 
   const collection = useMemo(
-    () => collectionRows(reportUnits, filters, collectionGroup, selectedProjectId === "all"),
-    [reportUnits, filters, collectionGroup, selectedProjectId],
+    () => collectionRows(reportUnits, filters, reportSlice, isAllProjects && reportSlice !== "project"),
+    [reportUnits, filters, reportSlice, isAllProjects],
   );
 
   const collectionTotal = useMemo(() => collection.reduce((sum, row) => ({
@@ -557,6 +570,8 @@ const Reports = ({ projects }: ReportsProps) => {
     remainingUSD: sum.remainingUSD + row.remainingUSD,
     paid: sum.paid + row.paid,
     owing: sum.owing + row.owing,
+    lateIQD: sum.lateIQD + row.lateIQD,
+    lateUSD: sum.lateUSD + row.lateUSD,
   }), {
     fileIQD: 0,
     receivedIQD: 0,
@@ -566,6 +581,8 @@ const Reports = ({ projects }: ReportsProps) => {
     remainingUSD: 0,
     paid: 0,
     owing: 0,
+    lateIQD: 0,
+    lateUSD: 0,
   }), [collection]);
 
   const dues = useMemo(
@@ -664,8 +681,8 @@ const Reports = ({ projects }: ReportsProps) => {
     overdueHits,
     performanceMode: moneyMeasure,
     performance: buildPerformance("screen"),
-    performanceHouses: buildPerformance("houses"),
-    performanceApartments: buildPerformance("towers"),
+    performanceHouses: isAllProjects && reportSlice !== "zone" ? buildPerformance("screen") : buildPerformance("houses"),
+    performanceApartments: isAllProjects && reportSlice !== "zone" ? [] : buildPerformance("towers"),
     trend: salesTrendData.map((row) => ({
       key: row.key,
       name: row.name,
@@ -679,7 +696,7 @@ const Reports = ({ projects }: ReportsProps) => {
   }), [
     showIQD, showUSD, money, salesRatio, settledSales, stockTotals, stats, collectionTotal, collection, cohorts, centersRanked,
     dues, ageMode, overdueHits, moneyMeasure, salesPerformanceData, salesTrendData, obligations,
-    averagePriceDataHouses, averagePriceDataApartments,
+    averagePriceDataHouses, averagePriceDataApartments, isAllProjects, reportSlice,
   ]);
   const briefs = useMemo(() => buildBriefs(narrative), [narrative]);
   const contractScope = filters.settlement === "paid"
@@ -863,15 +880,16 @@ const Reports = ({ projects }: ReportsProps) => {
       filters.saleFrom || filters.saleTo ? `تاريخ البيع: ${filters.saleFrom || "…"} → ${filters.saleTo || "…"}` : "",
       dueFrom || dueTo || dueState !== "all" ? `الاستحقاق: ${dueFrom || "…"} → ${dueTo || "…"} · ${dueLabel}` : "",
       `أعمار المتأخر: ${ageMode === "slices" ? "الشرائح" : "المتأخر كله"}`,
-      `أداء المبيعات: ${measureLabel}${selectedProjectId === "all" ? "" : salesViewMode === "houses" ? " · المنازل" : " · العمارات"}`,
+      `أداء المبيعات: ${measureLabel}${isAllProjects ? "" : salesViewMode === "houses" ? " · المنازل" : " · العمارات"}`,
       `ترتيب المراكز: ${centerSort === "rate" ? "الأضعف تسديداً" : "الأكبر متبقياً"}`,
-      `موقف التسديد: ${collectionGroup === "zone" ? "حسب الزون" : "حسب النوع"}`,
+      `محور الجداول: ${reportSlice === "project" ? "حسب المشروع" : reportSlice === "zone" ? "حسب الزون" : "حسب النوع"}`,
     ].filter(Boolean);
     return buildReportPack(narrative, {
       title,
       projectName,
       projectNames,
       salePeriod,
+      groupAxis: reportSlice,
       scope,
       sections,
       briefSections: brief.filter((id) => sections.includes(id)),
@@ -1049,6 +1067,15 @@ const Reports = ({ projects }: ReportsProps) => {
             <span className="eyebrow">تصفية</span>
           </div>
           <span className="text-[11px] text-fg-faint">الزون للمنزل، والعمارة للشقة، والنوع يجمع الاثنين معاً</span>
+          <SegmentedControl
+            value={reportSlice}
+            onChange={(value) => setCollectionGroup(value)}
+            options={[
+              ...(isAllProjects ? [{ value: "project" as const, label: "حسب المشروع" }] : []),
+              { value: "type", label: "حسب النوع" },
+              { value: "zone", label: "حسب الزون" },
+            ]}
+          />
           <div className="ms-auto flex items-center gap-2">
             {filtersActive && (
               <Button
@@ -1189,17 +1216,7 @@ const Reports = ({ projects }: ReportsProps) => {
             className="mt-6"
             icon={<Wallet size={14} />}
             title="موقف التسديد"
-            description="قيمة العقد من ملف الدفعات، وتساوي الواصل زائد المتبقي. البطاقات أعلاه تُبقي سعر البيع المسجل على الوحدة."
-            actions={
-              <SegmentedControl
-                value={collectionGroup}
-                onChange={(value) => setCollectionGroup(value)}
-                options={[
-                  { value: "type", label: "حسب النوع" },
-                  { value: "zone", label: "حسب الزون" },
-                ]}
-              />
-            }
+            description="قيمة العقد من ملف الدفعات، وتساوي الواصل زائد المتبقي. البطاقات أعلاه تُبقي سعر البيع المسجل على الوحدة. محور الصفوف من شريط التصفية."
             bodyClassName="p-0"
           >
             <SectionBrief text={briefs.collection} inset />
@@ -1208,7 +1225,7 @@ const Reports = ({ projects }: ReportsProps) => {
                 <table className="w-full border-collapse text-[13px]">
                   <thead className="bg-surface text-fg-muted">
                     <tr className="border-b border-line">
-                      {["النطاق", ...(showIQD ? ["عقد د.ع", "واصل د.ع", "متبقي د.ع", "نسبة د.ع"] : []), ...(showUSD ? ["عقد $", "واصل $", "متبقي $", "نسبة $"] : []), "سددوا", "عليهم"].map((heading) => (
+                      {["النطاق", ...(showIQD ? ["عقد د.ع", "واصل د.ع", "متبقي د.ع", "نسبة د.ع", "المتلكئ د.ع"] : []), ...(showUSD ? ["عقد $", "واصل $", "متبقي $", "نسبة $", "المتلكئ $"] : []), "سددوا", "عليهم"].map((heading) => (
                         <th key={heading} className="px-4 py-3 text-start font-normal">{heading}</th>
                       ))}
                     </tr>
@@ -1221,10 +1238,12 @@ const Reports = ({ projects }: ReportsProps) => {
                         {showIQD && <MoneyCell value={row.receivedIQD} tone="in" />}
                         {showIQD && <MoneyCell value={row.remainingIQD} tone="out" />}
                         {showIQD && <RateCell received={row.receivedIQD} remaining={row.remainingIQD} />}
+                        {showIQD && <MoneyCell value={row.lateIQD} tone="out" />}
                         {showUSD && <MoneyCell value={row.fileUSD} prefix="$" />}
                         {showUSD && <MoneyCell value={row.receivedUSD} prefix="$" tone="in" />}
                         {showUSD && <MoneyCell value={row.remainingUSD} prefix="$" tone="out" />}
                         {showUSD && <RateCell received={row.receivedUSD} remaining={row.remainingUSD} />}
+                        {showUSD && <MoneyCell value={row.lateUSD} prefix="$" tone="out" />}
                         <td className="px-4 py-3 font-mono tabular-nums text-fg">{formatNumber(row.paid)}</td>
                         <td className="px-4 py-3 font-mono tabular-nums text-fg">{formatNumber(row.owing)}</td>
                       </tr>
@@ -1237,10 +1256,12 @@ const Reports = ({ projects }: ReportsProps) => {
                       {showIQD && <MoneyCell value={collectionTotal.receivedIQD} tone="in" strong />}
                       {showIQD && <MoneyCell value={collectionTotal.remainingIQD} tone="out" strong />}
                       {showIQD && <RateCell received={collectionTotal.receivedIQD} remaining={collectionTotal.remainingIQD} strong />}
+                      {showIQD && <MoneyCell value={collectionTotal.lateIQD} tone="out" strong />}
                       {showUSD && <MoneyCell value={collectionTotal.fileUSD} prefix="$" strong />}
                       {showUSD && <MoneyCell value={collectionTotal.receivedUSD} prefix="$" tone="in" strong />}
                       {showUSD && <MoneyCell value={collectionTotal.remainingUSD} prefix="$" tone="out" strong />}
                       {showUSD && <RateCell received={collectionTotal.receivedUSD} remaining={collectionTotal.remainingUSD} strong />}
+                      {showUSD && <MoneyCell value={collectionTotal.lateUSD} prefix="$" tone="out" strong />}
                       <td className="px-4 py-3 font-mono text-[13px] font-semibold tabular-nums text-fg">{formatNumber(collectionTotal.paid)}</td>
                       <td className="px-4 py-3 font-mono text-[13px] font-semibold tabular-nums text-fg">{formatNumber(collectionTotal.owing)}</td>
                     </tr>
@@ -1271,7 +1292,7 @@ const Reports = ({ projects }: ReportsProps) => {
                 <table className="w-full border-collapse text-[13px]">
                   <thead className="bg-surface text-fg-muted">
                     <tr className="border-b border-line">
-                      {["السنة", "الوحدات", ...(showIQD ? ["عقد د.ع", "واصل د.ع", "متبقي د.ع", "نسبة د.ع"] : []), ...(showUSD ? ["عقد $", "واصل $", "متبقي $", "نسبة $"] : [])].map((heading) => (
+                      {["السنة", "الوحدات", ...(showIQD ? ["عقد د.ع", "واصل د.ع", "متبقي د.ع", "نسبة د.ع", "المتلكئ د.ع"] : []), ...(showUSD ? ["عقد $", "واصل $", "متبقي $", "نسبة $", "المتلكئ $"] : [])].map((heading) => (
                         <th key={heading} className="px-4 py-3 text-start font-normal">{heading}</th>
                       ))}
                     </tr>
@@ -1285,10 +1306,12 @@ const Reports = ({ projects }: ReportsProps) => {
                         {showIQD && <MoneyCell value={row.receivedIQD} tone="in" />}
                         {showIQD && <MoneyCell value={row.remainingIQD} tone="out" />}
                         {showIQD && <RateCell received={row.receivedIQD} remaining={row.remainingIQD} />}
+                        {showIQD && <MoneyCell value={row.lateIQD} tone="out" />}
                         {showUSD && <MoneyCell value={row.fileUSD} prefix="$" />}
                         {showUSD && <MoneyCell value={row.receivedUSD} prefix="$" tone="in" />}
                         {showUSD && <MoneyCell value={row.remainingUSD} prefix="$" tone="out" />}
                         {showUSD && <RateCell received={row.receivedUSD} remaining={row.remainingUSD} />}
+                        {showUSD && <MoneyCell value={row.lateUSD} prefix="$" tone="out" />}
                       </tr>
                     ))}
                   </tbody>
@@ -1322,7 +1345,7 @@ const Reports = ({ projects }: ReportsProps) => {
                 <table className="w-full border-collapse text-[13px]">
                   <thead className="bg-surface text-fg-muted">
                     <tr className="border-b border-line">
-                      {["المركز", ...(showIQD ? ["عقد د.ع", "واصل د.ع", "متبقي د.ع", "نسبة د.ع"] : []), ...(showUSD ? ["عقد $", "واصل $", "متبقي $", "نسبة $"] : []), "عليهم"].map((heading) => (
+                      {["المركز", ...(showIQD ? ["عقد د.ع", "واصل د.ع", "متبقي د.ع", "نسبة د.ع", "المتلكئ د.ع"] : []), ...(showUSD ? ["عقد $", "واصل $", "متبقي $", "نسبة $", "المتلكئ $"] : []), "عليهم"].map((heading) => (
                         <th key={heading} className="px-4 py-3 text-start font-normal">{heading}</th>
                       ))}
                     </tr>
@@ -1335,10 +1358,12 @@ const Reports = ({ projects }: ReportsProps) => {
                         {showIQD && <MoneyCell value={row.receivedIQD} tone="in" />}
                         {showIQD && <MoneyCell value={row.remainingIQD} tone="out" />}
                         {showIQD && <RateCell received={row.receivedIQD} remaining={row.remainingIQD} />}
+                        {showIQD && <MoneyCell value={row.lateIQD} tone="out" />}
                         {showUSD && <MoneyCell value={row.fileUSD} prefix="$" />}
                         {showUSD && <MoneyCell value={row.receivedUSD} prefix="$" tone="in" />}
                         {showUSD && <MoneyCell value={row.remainingUSD} prefix="$" tone="out" />}
                         {showUSD && <RateCell received={row.receivedUSD} remaining={row.remainingUSD} />}
+                        {showUSD && <MoneyCell value={row.lateUSD} prefix="$" tone="out" />}
                         <td className="px-4 py-3 font-mono tabular-nums text-fg">{formatNumber(row.owing)}</td>
                       </tr>
                     ))}
@@ -1350,10 +1375,12 @@ const Reports = ({ projects }: ReportsProps) => {
                       {showIQD && <MoneyCell value={collectionTotal.receivedIQD} tone="in" strong />}
                       {showIQD && <MoneyCell value={collectionTotal.remainingIQD} tone="out" strong />}
                       {showIQD && <RateCell received={collectionTotal.receivedIQD} remaining={collectionTotal.remainingIQD} strong />}
+                      {showIQD && <MoneyCell value={collectionTotal.lateIQD} tone="out" strong />}
                       {showUSD && <MoneyCell value={collectionTotal.fileUSD} prefix="$" strong />}
                       {showUSD && <MoneyCell value={collectionTotal.receivedUSD} prefix="$" tone="in" strong />}
                       {showUSD && <MoneyCell value={collectionTotal.remainingUSD} prefix="$" tone="out" strong />}
                       {showUSD && <RateCell received={collectionTotal.receivedUSD} remaining={collectionTotal.remainingUSD} strong />}
+                      {showUSD && <MoneyCell value={collectionTotal.lateUSD} prefix="$" tone="out" strong />}
                       <td className="px-4 py-3 font-mono text-[13px] font-semibold tabular-nums text-fg">{formatNumber(collectionTotal.owing)}</td>
                     </tr>
                   </tfoot>
@@ -1493,7 +1520,7 @@ const Reports = ({ projects }: ReportsProps) => {
                     <div>
                       <div className="text-[14px] font-semibold text-fg">أكبر المتأخرات</div>
                       <SectionBrief text={briefs.overdue} />
-                      <div className="mt-1 text-[11px] text-fg-muted">أول 20 وحدة حسب مجموع الدفعات المتأخرة، مع عمر أقدم دفعة.</div>
+                      <div className="mt-1 text-[11px] text-fg-muted">أول 20 وحدة حسب مجموع الدفعات المتأخرة، مع المدينة وعمر أقدم دفعة.</div>
                     </div>
                     {showIQD && <OverdueTable title="دينار" rows={overdueHits.iqd} prefix="" />}
                     {showUSD && <OverdueTable title="دولار" rows={overdueHits.usd} prefix="$" />}
@@ -1563,8 +1590,12 @@ const Reports = ({ projects }: ReportsProps) => {
               icon={<Building2 size={14} />}
               title={
                 moneyMeasure === "count"
-                  ? selectedProjectId === "all"
-                    ? "أداء المبيعات حسب المشاريع"
+                  ? isAllProjects
+                    ? reportSlice === "type"
+                      ? "أداء المبيعات حسب النوع"
+                      : reportSlice === "zone"
+                        ? "أداء المبيعات حسب الزون"
+                        : "أداء المبيعات حسب المشاريع"
                     : salesViewMode === "houses"
                       ? "أداء مبيعات المنازل حسب الزونات"
                       : "أداء مبيعات العمارات"
@@ -1579,8 +1610,10 @@ const Reports = ({ projects }: ReportsProps) => {
                     ? "سعر البيع المسجل على الوحدة المباعة أو الاستثمار، حسب تاريخ البيع"
                     : saleScoped
                       ? "عقود الفترة مقابل إجمالي المبيعات وإجمالي الوحدات السكنية"
-                      : selectedProjectId === "all"
-                      ? "مقارنة الوحدات المباعة والاستثمارية مقابل الإجمالي لكل مشروع"
+                      : isAllProjects
+                      ? reportSlice === "project"
+                        ? "مقارنة الوحدات المباعة والاستثمارية مقابل الإجمالي لكل مشروع"
+                        : "مقارنة الوحدات المباعة والاستثمارية حسب المحور المختار"
                       : salesViewMode === "houses"
                         ? "مقارنة الوحدات المباعة والاستثمارية مقابل الإجمالي لكل زون"
                         : "مقارنة الوحدات المباعة والاستثمارية لكل عمارة على حدة"
@@ -1596,7 +1629,7 @@ const Reports = ({ projects }: ReportsProps) => {
                       { value: "remaining", label: "المتبقي" },
                     ]}
                   />
-                  {selectedProjectId !== "all" && (
+                  {!isAllProjects && (
                     <SegmentedControl
                       value={salesViewMode}
                       onChange={(value) => setSalesViewMode(value)}
@@ -1824,8 +1857,8 @@ const Reports = ({ projects }: ReportsProps) => {
             <Tabs defaultValue="houses_prices" className="w-full">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <TabsList>
-                  <TabsTrigger value="houses_prices">أصناف المنازل</TabsTrigger>
-                  <TabsTrigger value="apartments_prices">مساحات الشقق</TabsTrigger>
+                  <TabsTrigger value="houses_prices">{reportSlice === "project" ? "منازل كل مشروع" : reportSlice === "zone" ? "منازل حسب الزون" : "أصناف المنازل"}</TabsTrigger>
+                  <TabsTrigger value="apartments_prices">{reportSlice === "project" ? "شقق كل مشروع" : reportSlice === "zone" ? "شقق حسب العمارة" : "مساحات الشقق"}</TabsTrigger>
                 </TabsList>
                 {priceLegend}
               </div>
@@ -1934,7 +1967,7 @@ const OverdueTable = ({
   prefix,
 }: {
   title: string;
-  rows: { key: string; label: string; customerName: string; phone: string; amount: number; ageLabel: string }[];
+  rows: { key: string; label: string; customerName: string; phone: string; amount: number; ageLabel: string; projectName?: string }[];
   prefix: string;
 }) => (
   <div className="space-y-2">
@@ -1946,7 +1979,7 @@ const OverdueTable = ({
         <table className="w-full border-collapse text-[13px]">
           <thead className="text-fg-muted">
             <tr className="border-b border-line">
-              {["الزبون", "الوحدة", "الهاتف", "المتأخر", "أقدم دفعة"].map((heading) => (
+              {["المدينة", "الزبون", "الوحدة", "الهاتف", "المتأخر", "أقدم دفعة"].map((heading) => (
                 <th key={heading} className="px-3 py-2 text-start font-normal">{heading}</th>
               ))}
             </tr>
@@ -1954,6 +1987,7 @@ const OverdueTable = ({
           <tbody>
             {rows.map((row) => (
               <tr key={row.key} className="border-b border-line last:border-0">
+                <td className="px-3 py-2 text-fg">{row.projectName || "—"}</td>
                 <td className="px-3 py-2 text-fg">{row.customerName || "—"}</td>
                 <td className="px-3 py-2 font-mono text-fg">{row.label || "—"}</td>
                 <td className="px-3 py-2 font-mono text-fg">{row.phone || "—"}</td>

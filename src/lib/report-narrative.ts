@@ -20,7 +20,7 @@ export type ReportSectionId =
 
 export const REPORT_SECTIONS: { id: ReportSectionId; label: string; hint: string; defaultOn: boolean; briefable: boolean }[] = [
   { id: "cards", label: "الملخص", hint: "العقود والواصل والمتبقي ونسب التسديد والمبيعات", defaultOn: true, briefable: false },
-  { id: "collection", label: "موقف التسديد", hint: "حسب النوع أو الزون", defaultOn: true, briefable: true },
+  { id: "collection", label: "موقف التسديد", hint: "حسب المشروع أو النوع أو الزون", defaultOn: true, briefable: true },
   { id: "cohort", label: "عمر الدين حسب تاريخ البيع", hint: "سنة البيع وما زال مفتوحاً منها", defaultOn: true, briefable: true },
   { id: "centers", label: "ترتيب المراكز التسويقية", hint: "المتبقي ونسبة التسديد", defaultOn: true, briefable: true },
   { id: "dues", label: "الاستحقاقات", hint: "المتأخر ومستحق 30 يوماً وأشهر الاستحقاق", defaultOn: true, briefable: true },
@@ -235,9 +235,13 @@ export const buildBriefs = (input: NarrativeInput): Record<ReportSectionId, stri
       : "",
   ]) || EMPTY_BRIEF;
 
+  const lateIQD = input.collection.reduce((sum, row) => sum + row.lateIQD, 0);
+  const lateUSD = input.collection.reduce((sum, row) => sum + row.lateUSD, 0);
   const collection = join([
     input.showIQD ? extremeRateLine(input.collection, "IQD", "بالدينار") : "",
     input.showUSD ? extremeRateLine(input.collection, "USD", "بالدولار") : "",
+    input.showIQD && lateIQD > 0 ? `المتلكئ بالدينار ${money(lateIQD, "IQD")}.` : "",
+    input.showUSD && lateUSD > 0 ? `المتلكئ بالدولار ${money(lateUSD, "USD")}.` : "",
   ]) || EMPTY_BRIEF;
 
   const openCohorts = input.cohorts.filter((row) => row.sort !== "9999" && (row.remainingIQD > 0 || row.remainingUSD > 0));
@@ -294,7 +298,8 @@ export const buildBriefs = (input: NarrativeInput): Record<ReportSectionId, stri
     if (hits.length === 0 || !(total > 0)) return "";
     const top = hits[0];
     const sum = hits.reduce((acc, hit) => acc + hit.amount, 0);
-    return `أكبر متأخر ${currency === "IQD" ? "بالدينار" : "بالدولار"} ${top.customerName || "بدون اسم"} على ${top.label}: ${money(top.amount, currency)}. مجموع القائمة ${money(sum, currency)} أي ${shareOf(sum, total)} من المتأخر.`;
+    const city = top.projectName ? ` في ${top.projectName}` : "";
+    return `أكبر متأخر ${currency === "IQD" ? "بالدينار" : "بالدولار"} ${top.customerName || "بدون اسم"} على ${top.label}${city}: ${money(top.amount, currency)}. مجموع القائمة ${money(sum, currency)} أي ${shareOf(sum, total)} من المتأخر.`;
   };
   const overdue = join([
     input.showIQD ? hitLine(input.overdueHits.iqd, input.overdueIQD, "IQD") : "",

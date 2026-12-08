@@ -1,5 +1,5 @@
 import { formatNumber } from "@/lib/format";
-import { collectionRate, type CollectionRow, type ObligationUnit } from "@/lib/report-collection";
+import { collectionRate, type CollectionRow, type ObligationUnit, type ReportSlice } from "@/lib/report-collection";
 import {
   buildBriefs,
   formatPct,
@@ -32,6 +32,8 @@ export interface ReportPack {
   projectNames: string[];
   salePeriod: string;
   exportedAt: string;
+  /** محور الجداول التفصيلية في الدمج: مشروع أو نوع أو زون. */
+  groupAxis?: ReportSlice;
   scope: string[];
   sections: ReportSectionId[];
   briefs: Record<ReportSectionId, string>;
@@ -77,13 +79,13 @@ const titled = (title: string, capped: boolean) => (capped ? `${title} — أع�
 const rateCell = (received: number, remaining: number) => formatPct(collectionRate(received, remaining));
 
 const moneyHeaders = (showIQD: boolean, showUSD: boolean, withRate = true): string[] => [
-  ...(showIQD ? ["عقد د.ع", "واصل د.ع", "متبقي د.ع", ...(withRate ? ["نسبة د.ع"] : [])] : []),
-  ...(showUSD ? ["عقد $", "واصل $", "متبقي $", ...(withRate ? ["نسبة $"] : [])] : []),
+  ...(showIQD ? ["عقد د.ع", "واصل د.ع", "متبقي د.ع", ...(withRate ? ["نسبة د.ع"] : []), "المتلكئ د.ع"] : []),
+  ...(showUSD ? ["عقد $", "واصل $", "متبقي $", ...(withRate ? ["نسبة $"] : []), "المتلكئ $"] : []),
 ];
 
 const moneyCells = (row: CollectionRow, showIQD: boolean, showUSD: boolean, withRate = true): (string | number)[] => [
-  ...(showIQD ? [row.fileIQD, row.receivedIQD, row.remainingIQD, ...(withRate ? [rateCell(row.receivedIQD, row.remainingIQD)] : [])] : []),
-  ...(showUSD ? [row.fileUSD, row.receivedUSD, row.remainingUSD, ...(withRate ? [rateCell(row.receivedUSD, row.remainingUSD)] : [])] : []),
+  ...(showIQD ? [row.fileIQD, row.receivedIQD, row.remainingIQD, ...(withRate ? [rateCell(row.receivedIQD, row.remainingIQD)] : []), row.lateIQD] : []),
+  ...(showUSD ? [row.fileUSD, row.receivedUSD, row.remainingUSD, ...(withRate ? [rateCell(row.receivedUSD, row.remainingUSD)] : []), row.lateUSD] : []),
 ];
 
 const unitTable = (title: string, rows: ObligationUnit[], currency: "IQD" | "USD"): ReportTable => {
@@ -99,8 +101,8 @@ const unitTable = (title: string, rows: ObligationUnit[], currency: "IQD" | "USD
 const sumBy = <T,>(rows: T[], pick: (row: T) => number) => rows.reduce((sum, row) => sum + pick(row), 0);
 
 const moneyFooter = (rows: CollectionRow[], showIQD: boolean, showUSD: boolean): (string | number)[] => [
-  ...(showIQD ? [sumBy(rows, (row) => row.fileIQD), sumBy(rows, (row) => row.receivedIQD), sumBy(rows, (row) => row.remainingIQD), rateCell(sumBy(rows, (row) => row.receivedIQD), sumBy(rows, (row) => row.remainingIQD))] : []),
-  ...(showUSD ? [sumBy(rows, (row) => row.fileUSD), sumBy(rows, (row) => row.receivedUSD), sumBy(rows, (row) => row.remainingUSD), rateCell(sumBy(rows, (row) => row.receivedUSD), sumBy(rows, (row) => row.remainingUSD))] : []),
+  ...(showIQD ? [sumBy(rows, (row) => row.fileIQD), sumBy(rows, (row) => row.receivedIQD), sumBy(rows, (row) => row.remainingIQD), rateCell(sumBy(rows, (row) => row.receivedIQD), sumBy(rows, (row) => row.remainingIQD)), sumBy(rows, (row) => row.lateIQD)] : []),
+  ...(showUSD ? [sumBy(rows, (row) => row.fileUSD), sumBy(rows, (row) => row.receivedUSD), sumBy(rows, (row) => row.remainingUSD), rateCell(sumBy(rows, (row) => row.receivedUSD), sumBy(rows, (row) => row.remainingUSD)), sumBy(rows, (row) => row.lateUSD)] : []),
 ];
 
 export const buildReportPack = (
@@ -110,6 +112,7 @@ export const buildReportPack = (
     projectName: string;
     projectNames: string[];
     salePeriod: string;
+    groupAxis: ReportSlice;
     scope: string[];
     sections: ReportSectionId[];
     briefSections: ReportSectionId[];
@@ -184,17 +187,17 @@ export const buildReportPack = (
   if (showIQD) {
     overdueTables.push({
       title: titled("أكبر المتأخرات — دينار", overdueIqd.capped),
-      headers: ["الزبون", "الوحدة", "الهاتف", "المتأخر", "أقدم دفعة"],
-      rows: overdueIqd.rows.map((row) => [row.customerName || "—", row.label || "—", row.phone || "—", row.amount, row.ageLabel || "—"]),
-      footer: overdueIqd.rows.length > 0 ? ["المجموع", "—", "—", sumBy(overdueIqd.rows, (row) => row.amount), "—"] : undefined,
+      headers: ["المدينة", "الزبون", "الوحدة", "الهاتف", "المتأخر", "أقدم دفعة"],
+      rows: overdueIqd.rows.map((row) => [row.projectName || "—", row.customerName || "—", row.label || "—", row.phone || "—", row.amount, row.ageLabel || "—"]),
+      footer: overdueIqd.rows.length > 0 ? ["المجموع", "—", "—", "—", sumBy(overdueIqd.rows, (row) => row.amount), "—"] : undefined,
     });
   }
   if (showUSD) {
     overdueTables.push({
       title: titled("أكبر المتأخرات — دولار", overdueUsd.capped),
-      headers: ["الزبون", "الوحدة", "الهاتف", "المتأخر", "أقدم دفعة"],
-      rows: overdueUsd.rows.map((row) => [row.customerName || "—", row.label || "—", row.phone || "—", row.amount, row.ageLabel || "—"]),
-      footer: overdueUsd.rows.length > 0 ? ["المجموع", "—", "—", sumBy(overdueUsd.rows, (row) => row.amount), "—"] : undefined,
+      headers: ["المدينة", "الزبون", "الوحدة", "الهاتف", "المتأخر", "أقدم دفعة"],
+      rows: overdueUsd.rows.map((row) => [row.projectName || "—", row.customerName || "—", row.label || "—", row.phone || "—", row.amount, row.ageLabel || "—"]),
+      footer: overdueUsd.rows.length > 0 ? ["المجموع", "—", "—", "—", sumBy(overdueUsd.rows, (row) => row.amount), "—"] : undefined,
     });
   }
   tables.overdue = overdueTables;
@@ -274,10 +277,12 @@ export const buildReportPack = (
     rows: picked.rows.map(performanceCells),
     footer: source.length > 0 ? performanceCells(summarizePerformance(source)) : undefined,
   });
-  tables.performance = [
-    performanceTable("المنازل حسب الزون", housesPick, input.performanceHouses),
-    performanceTable("الشقق حسب العمارة", apartmentsPick, input.performanceApartments),
-  ];
+  tables.performance = extras.projectNames.length > 0 && extras.groupAxis !== "zone"
+    ? [performanceTable(extras.groupAxis === "type" ? "حسب النوع" : "حسب المشروع", housesPick, input.performanceHouses)]
+    : [
+      performanceTable("المنازل حسب الزون", housesPick, input.performanceHouses),
+      performanceTable("الشقق حسب العمارة", apartmentsPick, input.performanceApartments),
+    ];
   const hasMeasure = (row: NarrativeInput["performance"][number], mode: NarrativeInput["performanceMode"]) => {
     if (mode === "count") return input.saleScoped ? row.lifetimeUnits > 0 : row.total > 0 || row.sold > 0 || row.investment > 0;
     if (mode === "contract") return row.contractIQD > 0 || row.contractUSD > 0;
@@ -356,7 +361,11 @@ export const buildReportPack = (
     const picked = takeTop(rows, briefOn("prices"), (row) => (showIQD ? row.iqd : row.usd));
     return {
       title: titled(title, picked.capped),
-      headers: ["النوع", ...(showIQD ? ["متوسط د.ع"] : []), ...(showUSD ? ["متوسط $"] : [])],
+      headers: [
+        extras.groupAxis === "project" ? "المشروع" : extras.groupAxis === "zone" ? "النطاق" : "النوع",
+        ...(showIQD ? ["متوسط د.ع"] : []),
+        ...(showUSD ? ["متوسط $"] : []),
+      ],
       rows: picked.rows.map((row) => [row.name, ...(showIQD ? [row.iqd] : []), ...(showUSD ? [row.usd] : [])]),
     };
   };
@@ -404,6 +413,7 @@ export const buildReportPack = (
     projectNames: extras.projectNames,
     salePeriod: extras.salePeriod,
     exportedAt: new Date().toLocaleString("ar-IQ", { dateStyle: "medium", timeStyle: "short" }),
+    groupAxis: extras.groupAxis,
     scope: extras.scope,
     sections: extras.sections,
     briefs,

@@ -1,7 +1,7 @@
 import type { MapElement, Point } from "@/types/project";
 import { getStatusMeta } from "@/lib/unit-status";
 import { getApartmentLabel } from "@/lib/units";
-import { floorPlan, groundFrozenApartments, orientPlanBox, towerEntrance } from "@/lib/tower-plan";
+import { floorPlan, groundFrozenApartments, orientPlanBox, planFrame, towerEntrance } from "@/lib/tower-plan";
 import {
   AMENITY_COLORS,
   AMENITY_HEIGHTS,
@@ -278,9 +278,10 @@ export const buildWorld = (
         apartmentsPerFloor,
       });
 
-      const alongX = width >= depth;
-      const span = alongX ? width : depth;
-      const cross = alongX ? depth : width;
+      const frame = planFrame(el, elementPoints(el));
+      const alongX = frame ? frame.alongX : width >= depth;
+      const span = frame ? frame.span * metersPerPixel : alongX ? width : depth;
+      const cross = frame ? frame.cross * metersPerPixel : alongX ? depth : width;
       const plan = floorPlan(el, apartmentsPerFloor, span, cross);
       const entrance = towerEntrance(el, apartmentsPerFloor, span, cross, groundFrozenApartments(el, units));
       const cellH = Math.max(FLOOR_HEIGHT_M - FLOOR_BAND_M, FLOOR_HEIGHT_M * 0.72);
